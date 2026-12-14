@@ -1,0 +1,1138 @@
+openapi: 3.0.3
+info:
+  title: FreelanceFlow Backend API
+  version: 1.0.0
+  description: >
+    Production-oriented multi-tenant SaaS backend API for freelancers to manage clients,
+    projects, auto-generated invoices, payment installments, payment transactions, and
+    financial analytics.
+servers:
+  - url: http://localhost:5000/api/v1
+    description: Local Docker Compose Development Server
+
+tags:
+  - name: Health
+  - name: Auth
+  - name: Users
+  - name: Clients
+  - name: Projects
+  - name: Invoices
+  - name: Payments
+  - name: Dashboard
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived JWT access token (15 minutes)
+    RefreshCookie:
+      type: apiKey
+      in: cookie
+      name: ff_refresh_token
+      description: Signed HttpOnly cookie containing the 7-day refresh token
+
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: Client not found
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              example: CLIENT_NOT_FOUND
+            details:
+              nullable: true
+              oneOf:
+                - type: array
+                  items:
+                    type: object
+                - type: object
+
+    PaginationMeta:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 10
+        total:
+          type: integer
+          example: 25
+        totalPages:
+          type: integer
+          example: 3
+        hasNextPage:
+          type: boolean
+          example: true
+        hasPrevPage:
+          type: boolean
+          example: false
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Alex Rivera
+        email:
+          type: string
+          format: email
+          example: alex@freelanceflow.io
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    AuthResponseData:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        accessToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+
+    ClientInput:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          example: Nadia Kusuma
+        email:
+          type: string
+          format: email
+          nullable: true
+          example: nadia@nusantaratech.co.id
+        phone:
+          type: string
+          nullable: true
+          example: "+62-812-3456-7890"
+        company:
+          type: string
+          nullable: true
+          example: PT Nusantara Digital
+        address:
+          type: string
+          nullable: true
+          example: Jl. Jend. Sudirman Kav. 52-53, Jakarta
+        notes:
+          type: string
+          nullable: true
+          example: Key enterprise SaaS client
+
+    Client:
+      allOf:
+        - $ref: '#/components/schemas/ClientInput'
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            userId:
+              type: string
+              format: uuid
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+
+    InvoiceItemInput:
+      type: object
+      required:
+        - description
+        - quantity
+        - unitPrice
+      properties:
+        description:
+          type: string
+          example: Backend Architecture & API Development
+        quantity:
+          type: number
+          example: 1
+        unitPrice:
+          type: number
+          example: 7500000
+
+    InstallmentInput:
+      type: object
+      required:
+        - name
+        - amount
+        - dueDate
+      properties:
+        name:
+          type: string
+          example: Down Payment (30%)
+        amount:
+          type: number
+          example: 3000000
+        dueDate:
+          type: string
+          format: date-time
+          example: "2026-12-21T00:00:00.000Z"
+
+    CreateProjectInput:
+      type: object
+      required:
+        - clientId
+        - name
+        - invoice
+      properties:
+        clientId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: E-Commerce Backend Revamp
+        description:
+          type: string
+          nullable: true
+          example: Rebuild REST API with PostgreSQL and payment gateway
+        status:
+          type: string
+          enum: [PLANNED, IN_PROGRESS, ON_HOLD, COMPLETED, CANCELLED]
+          default: PLANNED
+        startDate:
+          type: string
+          format: date-time
+          nullable: true
+        deadline:
+          type: string
+          format: date-time
+          nullable: true
+        invoice:
+          type: object
+          required:
+            - dueDate
+            - items
+          properties:
+            issueDate:
+              type: string
+              format: date-time
+            dueDate:
+              type: string
+              format: date-time
+            tax:
+              type: number
+              default: 0
+            discount:
+              type: number
+              default: 0
+            notes:
+              type: string
+              nullable: true
+            items:
+              type: array
+              minItems: 1
+              items:
+                $ref: '#/components/schemas/InvoiceItemInput'
+            installments:
+              type: array
+              items:
+                $ref: '#/components/schemas/InstallmentInput'
+
+    PaymentInput:
+      type: object
+      required:
+        - installmentId
+        - amount
+      properties:
+        installmentId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+          example: 1000000
+        paymentDate:
+          type: string
+          format: date-time
+        method:
+          type: string
+          enum: [BANK_TRANSFER, CREDIT_CARD, E_WALLET, CASH, OTHER]
+          default: BANK_TRANSFER
+        reference:
+          type: string
+          nullable: true
+          example: TRF-BCA-001
+        status:
+          type: string
+          enum: [PENDING, COMPLETED, FAILED]
+          default: COMPLETED
+        notes:
+          type: string
+          nullable: true
+          example: First down payment installment
+
+  responses:
+    ValidationError:
+      description: Request validation error or invalid business calculation
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            message: Request validation failed
+            error:
+              code: VALIDATION_ERROR
+              details:
+                - location: body
+                  field: email
+                  message: Please provide a valid email address
+    UnauthorizedError:
+      description: Missing, invalid, or expired authentication credentials
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            message: Authorization token is required
+            error:
+              code: TOKEN_MISSING
+    ForbiddenError:
+      description: Access forbidden or CSRF origin rejected
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFoundError:
+      description: Resource not found or not owned by authenticated user
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ConflictError:
+      description: Resource conflict
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Check API and database health
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              example:
+                success: true
+                message: FreelanceFlow API is healthy
+                data:
+                  status: ok
+                  database: connected
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new freelancer account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password]
+              properties:
+                name:
+                  type: string
+                  example: Alex Rivera
+                email:
+                  type: string
+                  format: email
+                  example: alex@freelanceflow.io
+                password:
+                  type: string
+                  format: password
+                  example: StrongPass123!
+      responses:
+        "201":
+          description: User registered successfully (sets HttpOnly refresh cookie)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: User registered successfully
+                  data:
+                    $ref: '#/components/schemas/AuthResponseData'
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "409":
+          $ref: '#/components/responses/ConflictError'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate user and issue tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+      responses:
+        "200":
+          description: Login successful (sets HttpOnly refresh cookie)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/AuthResponseData'
+        "401":
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotate refresh token cookie and issue a new access token
+      security:
+        - RefreshCookie: []
+      responses:
+        "200":
+          description: Token rotated and refreshed
+        "401":
+          $ref: '#/components/responses/UnauthorizedError'
+        "403":
+          $ref: '#/components/responses/ForbiddenError'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke current refresh token and clear cookie
+      security:
+        - RefreshCookie: []
+      responses:
+        "200":
+          description: Logged out successfully
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Get current authenticated user
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Current user retrieved
+        "401":
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /users/me:
+    get:
+      tags: [Users]
+      summary: Get current user profile
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Profile retrieved
+        "401":
+          $ref: '#/components/responses/UnauthorizedError'
+    patch:
+      tags: [Users]
+      summary: Update current user profile
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+      responses:
+        "200":
+          description: Profile updated
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "409":
+          $ref: '#/components/responses/ConflictError'
+
+  /users/me/password:
+    patch:
+      tags: [Users]
+      summary: Change current user password and revoke existing refresh tokens
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword:
+                  type: string
+                newPassword:
+                  type: string
+      responses:
+        "200":
+          description: Password updated
+        "401":
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /clients:
+    post:
+      tags: [Clients]
+      summary: Create a new client
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientInput'
+      responses:
+        "201":
+          description: Client created
+        "400":
+          $ref: '#/components/responses/ValidationError'
+    get:
+      tags: [Clients]
+      summary: List authenticated user's clients
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            default: 1
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 10
+        - in: query
+          name: search
+          schema:
+            type: string
+        - in: query
+          name: sortBy
+          schema:
+            type: string
+            enum: [name, company, createdAt, updatedAt]
+        - in: query
+          name: sortOrder
+          schema:
+            type: string
+            enum: [asc, desc]
+      responses:
+        "200":
+          description: Paginated list of clients
+
+  /clients/{id}:
+    get:
+      tags: [Clients]
+      summary: Get client details by ID
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Client retrieved
+        "404":
+          $ref: '#/components/responses/NotFoundError'
+    patch:
+      tags: [Clients]
+      summary: Update a client
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientInput'
+      responses:
+        "200":
+          description: Client updated
+        "404":
+          $ref: '#/components/responses/NotFoundError'
+    delete:
+      tags: [Clients]
+      summary: Delete a client (blocked if client has projects or invoices)
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Client deleted
+        "404":
+          $ref: '#/components/responses/NotFoundError'
+        "409":
+          $ref: '#/components/responses/ConflictError'
+
+  /projects:
+    post:
+      tags: [Projects]
+      summary: Create project and automatically create its invoice, items, and installments in one transaction
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectInput'
+      responses:
+        "201":
+          description: Project and invoice created
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "404":
+          $ref: '#/components/responses/NotFoundError'
+    get:
+      tags: [Projects]
+      summary: List authenticated user's projects
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+        - in: query
+          name: limit
+          schema:
+            type: integer
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [PLANNED, IN_PROGRESS, ON_HOLD, COMPLETED, CANCELLED]
+        - in: query
+          name: clientId
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: search
+          schema:
+            type: string
+        - in: query
+          name: sortBy
+          schema:
+            type: string
+            enum: [name, status, startDate, deadline, createdAt, updatedAt]
+        - in: query
+          name: sortOrder
+          schema:
+            type: string
+            enum: [asc, desc]
+      responses:
+        "200":
+          description: Paginated list of projects
+
+  /projects/{id}:
+    get:
+      tags: [Projects]
+      summary: Get project details including linked invoice, items, and payment progress
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Project retrieved
+        "404":
+          $ref: '#/components/responses/NotFoundError'
+    patch:
+      tags: [Projects]
+      summary: Update project metadata
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+                description:
+                  type: string
+                  nullable: true
+                startDate:
+                  type: string
+                  format: date-time
+                  nullable: true
+                deadline:
+                  type: string
+                  format: date-time
+                  nullable: true
+      responses:
+        "200":
+          description: Project updated
+        "404":
+          $ref: '#/components/responses/NotFoundError'
+    delete:
+      tags: [Projects]
+      summary: Delete project (blocked if linked invoice has completed payments)
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Project deleted
+        "409":
+          $ref: '#/components/responses/ConflictError'
+
+  /projects/{id}/status:
+    patch:
+      tags: [Projects]
+      summary: Update project status
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [PLANNED, IN_PROGRESS, ON_HOLD, COMPLETED, CANCELLED]
+      responses:
+        "200":
+          description: Project status updated
+        "404":
+          $ref: '#/components/responses/NotFoundError'
+
+  /invoices:
+    get:
+      tags: [Invoices]
+      summary: List authenticated user's invoices with payment progress
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+        - in: query
+          name: limit
+          schema:
+            type: integer
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [UNPAID, PARTIALLY_PAID, PAID, OVERDUE]
+        - in: query
+          name: clientId
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: projectId
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: search
+          schema:
+            type: string
+        - in: query
+          name: sortBy
+          schema:
+            type: string
+            enum: [invoiceNumber, issueDate, dueDate, total, status, createdAt, updatedAt]
+        - in: query
+          name: sortOrder
+          schema:
+            type: string
+            enum: [asc, desc]
+      responses:
+        "200":
+          description: Paginated list of invoices
+
+  /invoices/{id}:
+    get:
+      tags: [Invoices]
+      summary: Get invoice details with items, installments, payments, and progress
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Invoice retrieved
+        "404":
+          $ref: '#/components/responses/NotFoundError'
+    patch:
+      tags: [Invoices]
+      summary: Update invoice items, tax, discount, dates, or installments
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                issueDate:
+                  type: string
+                  format: date-time
+                dueDate:
+                  type: string
+                  format: date-time
+                tax:
+                  type: number
+                discount:
+                  type: number
+                notes:
+                  type: string
+                  nullable: true
+                items:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/InvoiceItemInput'
+                installments:
+                  type: array
+                  items:
+                    allOf:
+                      - $ref: '#/components/schemas/InstallmentInput'
+                      - type: object
+                        properties:
+                          id:
+                            type: string
+                            format: uuid
+      responses:
+        "200":
+          description: Invoice updated
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "404":
+          $ref: '#/components/responses/NotFoundError'
+
+  /invoices/{id}/pdf:
+    get:
+      tags: [Invoices]
+      summary: Download generated PDF for an invoice
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: PDF document stream
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "404":
+          $ref: '#/components/responses/NotFoundError'
+
+  /payments:
+    get:
+      tags: [Payments]
+      summary: List payment transactions scoped to authenticated user
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+        - in: query
+          name: limit
+          schema:
+            type: integer
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [PENDING, COMPLETED, FAILED]
+        - in: query
+          name: method
+          schema:
+            type: string
+            enum: [BANK_TRANSFER, CREDIT_CARD, E_WALLET, CASH, OTHER]
+        - in: query
+          name: invoiceId
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: installmentId
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: sortBy
+          schema:
+            type: string
+            enum: [paymentDate, amount, status, createdAt, updatedAt]
+        - in: query
+          name: sortOrder
+          schema:
+            type: string
+            enum: [asc, desc]
+      responses:
+        "200":
+          description: Paginated list of payments
+    post:
+      tags: [Payments]
+      summary: Record a payment transaction against an installment and update statuses atomically
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentInput'
+      responses:
+        "201":
+          description: Payment recorded
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "404":
+          $ref: '#/components/responses/NotFoundError'
+
+  /payments/{id}:
+    get:
+      tags: [Payments]
+      summary: Get payment transaction details
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Payment retrieved
+        "404":
+          $ref: '#/components/responses/NotFoundError'
+    patch:
+      tags: [Payments]
+      summary: Update payment transaction and recalculate installment/invoice statuses
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                amount:
+                  type: number
+                paymentDate:
+                  type: string
+                  format: date-time
+                method:
+                  type: string
+                  enum: [BANK_TRANSFER, CREDIT_CARD, E_WALLET, CASH, OTHER]
+                reference:
+                  type: string
+                  nullable: true
+                status:
+                  type: string
+                  enum: [PENDING, COMPLETED, FAILED]
+                notes:
+                  type: string
+                  nullable: true
+      responses:
+        "200":
+          description: Payment updated
+        "400":
+          $ref: '#/components/responses/ValidationError'
+        "404":
+          $ref: '#/components/responses/NotFoundError'
+
+  /dashboard/summary:
+    get:
+      tags: [Dashboard]
+      summary: Get business performance summary for the authenticated freelancer
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Dashboard summary retrieved
+
+  /dashboard/revenue:
+    get:
+      tags: [Dashboard]
+      summary: Get monthly collected and invoiced revenue series
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: query
+          name: months
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 24
+            default: 6
+      responses:
+        "200":
+          description: Revenue breakdown retrieved
+
+  /dashboard/recent-projects:
+    get:
+      tags: [Dashboard]
+      summary: Get most recent projects with invoice summaries
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 5
+      responses:
+        "200":
+          description: Recent projects retrieved
+
+  /dashboard/recent-invoices:
+    get:
+      tags: [Dashboard]
+      summary: Get most recent invoices with payment progress
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 5
+      responses:
+        "200":
+          description: Recent invoices retrieved
